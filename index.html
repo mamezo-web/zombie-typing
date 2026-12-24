@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ゾンビ包囲タイピング</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #0b0e11;
+    font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+    color: #f3f4f6;
+  }
+  #gameCanvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+  /* HUD */
+  .hud { position: fixed; pointer-events: none; z-index: 10; }
+  #topLeft { top: 14px; left: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .stat-row {
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(15, 20, 26, 0.72); border: 1px solid rgba(255,255,255,0.12);
+    padding: 6px 12px; border-radius: 10px; backdrop-filter: blur(4px);
+    font-weight: 700; font-size: 14px; letter-spacing: 0.03em;
+  }
+  #hpBar { display: flex; gap: 4px; }
+  .heart { font-size: 18px; filter: drop-shadow(0 0 4px rgba(239,68,68,0.6)); }
+  .heart.lost { opacity: 0.22; filter: none; }
+
+  #topRight { top: 14px; right: 20px; text-align: right; }
+  #comboBox {
+    font-weight: 900; line-height: 1; transform-origin: right center;
+    transition: transform 0.08s ease-out, color 0.15s;
+    text-shadow: 0 3px 12px rgba(0,0,0,0.85);
+  }
+  #comboNum { font-size: 44px; }
+  #comboLabel { font-size: 13px; letter-spacing: 0.15em; opacity: 0.9; }
+
+  #bossHud {
+    top: 16px; left: 50%; transform: translateX(-50%);
+    width: min(460px, 60vw); display: none; text-align: center;
+  }
+  #bossName {
+    font-weight: 900; font-size: 15px; color: #fde047;
+    text-shadow: 0 2px 8px #000; margin-bottom: 4px;
+  }
+  .boss-bar-bg {
+    height: 14px; background: rgba(0,0,0,0.7); border: 1px solid #f59e0b;
+    border-radius: 999px; overflow: hidden;
+  }
+  #bossBarFill {
+    height: 100%; width: 100%;
+    background: linear-gradient(90deg, #991b1b, #ef4444, #f59e0b);
+    transition: width 0.2s;
+  }
+
+  #bottomHud {
+    bottom: 16px; left: 50%; transform: translateX(-50%);
+    width: min(560px, 86vw); display: flex; flex-direction: column; gap: 6px;
+    align-items: center;
+  }
+  #gatlingWrap {
+    width: 100%; background: rgba(15, 20, 26, 0.78);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+    padding: 4px 6px; display: flex; align-items: center; gap: 10px;
+  }
+  #gatlingLabel { font-size: 11px; font-weight: 800; color: #fbbf24; white-space: nowrap; padding-left: 6px; }
+  .gat-bg { flex: 1; height: 10px; background: #1f2937; border-radius: 999px; overflow: hidden; }
+  #gatFill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #f59e0b, #fde047, #fb7185);
+    transition: width 0.1s;
+  }
+  #gatText { font-size: 11px; font-weight: 800; color: #e5e7eb; min-width: 52px; text-align: right; padding-right: 6px; }
+
+  #targetBanner {
+    font-size: 12px; color: #d1d5db; background: rgba(15,20,26,0.68);
+    padding: 3px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.1);
+  }
+
+  /* Overlays */
+  .overlay {
+    position: fixed; inset: 0; z-index: 30;
+    background: radial-gradient(circle at center, rgba(20, 24, 30, 0.78), rgba(7, 10, 14, 0.94));
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .panel {
+    width: min(560px, 95vw);
+    background: linear-gradient(180deg, rgba(30, 36, 44, 0.95), rgba(18, 22, 28, 0.97));
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 18px; padding: 28px 26px; text-align: center;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+  }
+  h1 {
+    margin: 0 0 8px; font-size: clamp(26px, 5vw, 38px); font-weight: 900;
+    background: linear-gradient(90deg, #fde047, #fb923c, #ef4444);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .subtitle { color: #cbd5e1; font-size: 14px; margin-bottom: 18px; line-height: 1.5; }
+  .diff-row { display: flex; gap: 10px; justify-content: center; margin-bottom: 16px; flex-wrap: wrap; }
+  .diff-btn {
+    padding: 9px 18px; border-radius: 10px; border: 2px solid #475569;
+    background: #1e293b; color: #e2e8f0; font-weight: 800; font-size: 14px;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .diff-btn.active {
+    border-color: #fbbf24; background: #451a03; color: #fef08a;
+    box-shadow: 0 0 14px rgba(251,191,36,0.35);
+  }
+  .btn-group { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .btn {
+    border: none; border-radius: 12px; padding: 13px 26px; font-size: 16px; font-weight: 900;
+    cursor: pointer; transition: transform 0.1s, filter 0.15s;
+  }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.1); }
+  .btn:active { transform: translateY(0); }
+  .btn-primary {
+    background: linear-gradient(135deg, #f59e0b, #dc2626); color: #fff;
+    box-shadow: 0 6px 20px rgba(220,38,38,0.4);
+  }
+  .btn-boss {
+    background: linear-gradient(135deg, #7c3aed, #db2777); color: #fff;
+    box-shadow: 0 6px 20px rgba(219,39,119,0.35);
+  }
+  .tips {
+    margin-top: 18px; text-align: left; font-size: 12.5px; color: #cbd5e1;
+    background: rgba(0,0,0,0.32); padding: 12px 14px; border-radius: 10px; line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<!-- HUD -->
+<div id="topLeft" class="hud">
+  <div class="stat-row">
+    <span id="waveText">WAVE 1</span>
+    <span style="opacity:.4">|</span>
+    <span id="scoreText">SCORE 0</span>
+    <span style="opacity:.4">|</span>
+    <span id="modeBadge" style="color:#fde047;">中級</span>
+  </div>
+  <div class="stat-row">
+    <span style="font-size:12px;color:#fca5a5;">HP</span>
+    <div id="hpBar"></div>
+  </div>
+</div>
+
+<div id="topRight" class="hud">
+  <div id="comboBox">
+    <div id="comboNum">0</div>
+    <div id="comboLabel">COMBO</div>
+  </div>
+</div>
+
+<div id="bossHud" class="hud">
+  <div id="bossName">👑 KING ZOMBIE</div>
+  <div class="boss-bar-bg"><div id="bossBarFill"></div></div>
+</div>
+
+<div id="bottomHud" class="hud">
+  <div id="targetBanner">クリックで敵をターゲット選択（直接打ち始めると近い敵を自動ロック）</div>
+  <div id="gatlingWrap">
+    <span id="gatlingLabel">GATLING</span>
+    <div class="gat-bg"><div id="gatFill"></div></div>
+    <span id="gatText">0 / 30</span>
+  </div>
+</div>
+
+<!-- Title Screen -->
+<div id="titleScreen" class="overlay">
+  <div class="panel">
+    <h1>ゾンビ包囲タイピング</h1>
+    <div class="subtitle">
+      四方八方から迫るゾンビをローマ字で撃ち倒せ！<br>
+      「し」は shi / si、「ち」は chi / ti、「ん」は n / nn に対応
+    </div>
+
+    <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;font-weight:700;">難易度を選択</div>
+    <div class="diff-row">
+      <button class="diff-btn" data-diff="easy">初心者 (HP7・超短文)</button>
+      <button class="diff-btn active" data-diff="normal">中級 (HP5・標準)</button>
+      <button class="diff-btn" data-diff="hard">上級 (HP3・高速)</button>
+    </div>
+
+    <div class="btn-group">
+      <button id="startBtn" class="btn btn-primary">ゲームスタート</button>
+      <button id="bossModeBtn" class="btn btn-boss">👑 ボスモード (1対1連続)</button>
+    </div>
+
+    <div class="tips">
+      ・<b>ターゲット選択</b>: 初撃前はどの敵でもクリックで狙えます。命中後は倒すまでロック維持。<br>
+      ・<b>ターゲット解除</b>: <b>Ctrlキー</b>で現在のターゲットをキャンセル（文字は最初からやり直し）。<br>
+      ・<b>ガトリング掃射</b>: 連続正打でゲージ満タン（Wave1は30打、以後+3打ずつ）で全滅掃射！<br>
+      ・<b>ギミック</b>: ガス缶ゾンビは倒すと周囲を爆破！たまに暴走車がゾンビを轢き倒します。<br>
+      ・<b>敵の種類</b>: 通常 / ゾンビ犬 / 墓穴 / ガス缶 / アーマー / 大ゾンビ / ゴースト / ボス
+    </div>
+  </div>
+</div>
+
+<!-- Game Over Screen -->
+<div id="gameOverScreen" class="overlay" style="display:none;">
+  <div class="panel">
+    <h1 style="background:linear-gradient(90deg,#f87171,#ef4444);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">GAME OVER</h1>
+    <div id="resultStats" class="subtitle" style="font-size:16px;color:#f3f4f6;"></div>
+    <div class="btn-group">
+      <button id="retryBtn" class="btn btn-primary">もう一度遊ぶ</button>
+      <button id="backTitleBtn" class="btn diff-btn" style="padding:13px 22px;">タイトルへ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let W = window.innerWidth, H = window.innerHeight;
+  let bgCanvas = document.createElement('canvas');
+  let bgCtx = bgCanvas.getContext('2d');
+
+  // --- 1. Sound Engine (Web Audio API) ---
+  const sound = {
+    ctx: null,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    playShot(isKill = false) {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      // Noise burst
+      const dur = isKill ? 0.28 : 0.09;
+      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * (isKill ? 0.28 : 0.22)));
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(isKill ? 900 : 1800, now);
+      filter.frequency.exponentialRampToValueAtTime(isKill ? 120 : 320, now + dur);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(isKill ? 0.42 : 0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(filter).connect(gain).connect(this.ctx.destination);
+      noise.start(now);
+
+      // Punchy low boom on kill ("ダーン！")
+      const osc = this.ctx.createOscillator();
+      const oGain = this.ctx.createGain();
+      osc.type = isKill ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(isKill ? 170 : 280, now);
+      osc.frequency.exponentialRampToValueAtTime(isKill ? 38 : 70, now + (isKill ? 0.3 : 0.07));
+      oGain.gain.setValueAtTime(isKill ? 0.35 : 0.14, now);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + (isKill ? 0.32 : 0.08));
+      osc.connect(oGain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + (isKill ? 0.33 : 0.09));
+    },
+    playMiss() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.linearRampToValueAtTime(95, now + 0.09);
+      g.gain.setValueAtTime(0.1, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    },
+    playDamage() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(120, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.35);
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.37);
+    },
+    playExplosion() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const dur = 0.55;
+      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * dur, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.3));
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(420, now);
+      f.frequency.exponentialRampToValueAtTime(60, now + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.55, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(f).connect(g).connect(this.ctx.destination);
+      src.start(now);
+    },
+    playCarHorn() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      [340, 420].forEach(freq => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.07, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.42);
+      });
+    },
+    playGatling() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(220 + Math.random() * 80, now);
+      osc.frequency.exponentialRampToValueAtTime(60, now + 0.05);
+      g.gain.setValueAtTime(0.14, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+  };
+
+  // --- 2. Flexible Romaji Engine ---
+  const KANA_MAP = {
+    'あ':['a'],'い':['i'],'う':['u'],'え':['e'],'お':['o'],
+    'か':['ka'],'き':['ki'],'く':['ku'],'け':['ke'],'こ':['ko'],
+    'さ':['sa'],'し':['shi','si'],'す':['su'],'せ':['se'],'そ':['so'],
+    'た':['ta'],'ち':['chi','ti'],'つ':['tsu','tu'],'て':['te'],'と':['to'],
+    'な':['na'],'に':['ni'],'ぬ':['nu'],'ね':['ne'],'の':['no'],
+    'は':['ha'],'ひ':['hi'],'ふ':['fu','hu'],'へ':['he'],'ほ':['ho'],
+    'ま':['ma'],'み':['mi'],'む':['mu'],'め':['me'],'も':['mo'],
+    'や':['ya'],'ゆ':['yu'],'よ':['yo'],
+    'ら':['ra'],'り':['ri'],'る':['ru'],'れ':['re'],'ろ':['ro'],
+    'わ':['wa'],'を':['wo','o'],'ん':['n','nn'],
+    'が':['ga'],'ぎ':['gi'],'ぐ':['gu'],'げ':['ge'],'ご':['go'],
+    'ざ':['za'],'じ':['ji','zi'],'ず':['zu'],'ぜ':['ze'],'ぞ':['zo'],
+    'だ':['da'],'ぢ':['di','ji'],'づ':['du','zu'],'で':['de'],'ど':['do'],
+    'ば':['ba'],'び':['bi'],'ぶ':['bu'],'べ':['be'],'ぼ':['bo'],
+    'ぱ':['pa'],'ぴ':['pi'],'ぷ':['pu'],'ぺ':['pe'],'ぽ':['po'],
+    'ー':['-'],
+    'きゃ':['kya'],'きゅ':['kyu'],'きょ':['kyo'],
+    'しゃ':['sha','sya'],'しゅ':['shu','syu'],'しょ':['sho','syo'],
+    'ちゃ':['cha','tya'],'ちゅ':['chu','tyu'],'ちょ':['cho','tyo'],
+    'にゃ':['nya'],'にゅ':['nyu'],'にょ':['nyo'],
+    'ひゃ':['hya'],'ひゅ':['hyu'],'ひょ':['hyo'],
+    'みゃ':['mya'],'みゅ':['myu'],'みょ':['myo'],
+    'りゃ':['rya'],'りゅ':['ryu'],'りょ':['ryo'],
+    'ぎゃ':['gya'],'ぎゅ':['gyu'],'ぎょ':['gyo'],
+    'じゃ':['ja','zya','jya'],'じゅ':['ju','zyu','jyu'],'じょ':['jo','zyo','jyo'],
+    'びゃ':['bya'],'びゅ':['byu'],'びょ':['byo'],
+    'ぴゃ':['pya'],'ぴゅ':['pyu'],'ぴょ':['pyo'],
+    'ふぁ':['fa'],'ふぃ':['fi'],'ふぇ':['fe'],'ふぉ':['fo']
+  };
+
+  function toHiragana(str) {
+    return str.replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  }
+
+  function tokenizeKana(str) {
+    str = toHiragana(str);
+    const tokens = [];
+    for (let i = 0; i < str.length; i++) {
+      const two = str.slice(i, i + 2);
+      if (KANA_MAP[two]) {
+        tokens.push({ kana: two, opts: [...KANA_MAP[two]] });
+        i++;
+      } else if (str[i] === 'っ') {
+        tokens.push({ kana: 'っ', isSokuon: true, opts: ['xtu', 'ltu'] });
+      } else {
+        const ch = str[i];
+        tokens.push({ kana: ch, opts: KANA_MAP[ch] ? [...KANA_MAP[ch]] : [ch] });
+      }
+    }
+    return tokens;
+  }
+
+  class RomajiState {
+    constructor(kana) {
+      this.kana = kana;
+      this.tokens = tokenizeKana(kana);
+      this.index = 0;
+      this.buffer = '';
+      this.typedDisplay = '';
+      this.currentOpt = null;
+    }
+    getOptions() {
+      const t = this.tokens[this.index];
+      if (!t) return [];
+      if (t.isSokuon) {
+        const next = this.tokens[this.index + 1];
+        const extra = [];
+        if (next && next.opts[0]) {
+          for (const opt of next.opts) {
+            if (/^[a-z]/.test(opt) && !'aiueo'.includes(opt[0])) {
+              extra.push(opt[0]);
+            }
+          }
+        }
+        return [...new Set([...extra, ...t.opts])];
+      }
+      if (t.kana === 'ん') {
+        const next = this.tokens[this.index + 1];
+        if (!next) return ['nn', 'n'];
+        const firstNext = next.opts[0] || '';
+        if (/^[aiueoyn]/.test(firstNext)) return ['nn'];
+        return ['n', 'nn'];
+      }
+      return t.opts;
+    }
+    canStartWith(ch) {
+      const opts = this.getOptions();
+      return opts.some(o => o.startsWith(ch));
+    }
+    tryType(ch) {
+      const opts = this.getOptions();
+      const nextBuf = this.buffer + ch;
+      const matches = opts.filter(o => o.startsWith(nextBuf));
+      if (matches.length === 0) return { ok: false, done: false };
+      this.buffer = nextBuf;
+      this.typedDisplay += ch;
+      this.currentOpt = matches[0];
+      const exact = matches.find(o => o === this.buffer);
+      if (exact) {
+        // For 'ん' when user typed 'n', allow immediate advance
+        this.index++;
+        this.buffer = '';
+        this.currentOpt = null;
+      }
+      return { ok: true, done: this.index >= this.tokens.length };
+    }
+    getRemainingDisplay() {
+      let out = '';
+      for (let i = this.index; i < this.tokens.length; i++) {
+        const t = this.tokens[i];
+        if (i === this.index) {
+          const opts = this.getOptions();
+          const best = opts.find(o => o.startsWith(this.buffer)) || opts[0] || '';
+          out += best.slice(this.buffer.length);
+        } else {
+          if (t.isSokuon) {
+            const next = this.tokens[i + 1];
+            const first = next && next.opts[0] ? next.opts[0][0] : '';
+            out += (first && !'aiueo'.includes(first)) ? first : 'xtu';
+          } else {
+            out += t.opts[0] || '';
+          }
+        }
+      }
+      return out;
+    }
+  }
+
+  // --- 3. Word Banks (Humor + Easy start) ---
+  const WORDS = {
+    tiny: [
+      'にく','いぬ','あせ','て','め','は','まて','ねむい','ぱん','みず',
+      'かゆい','あつい','さむい','おそい','はら','くつ','かお','あし','かた','こし',
+      'ゆめ','そら','かぜ','あめ','ゆき','もち','そば','めし','おちゃ','ねる',
+      'いた','やだ','まじ','おっす','うまい','にがい','すっぱい','からい'
+    ],
+    short: [
+      'おなかすいた','はみがきする','さいふわすれた','ねぼうした','かさがない',
+      'ごはんまだ','あるきたくない','めがねどこ','かぎがない','つかれたぞ',
+      'むねがいたい','ひざがわらう','といれどこ','わいふぁいよわい','くつぬげた',
+      'のどかわいた','かたがこった','くしゃみでた','あしがしびれた','めがかすむ',
+      'じかんがない','ねむすぎるぞ','おゆがわかない','でんちぎれた','すまほおとした',
+      'ちゃっくあいてる','はさみがない','かゆみどめくれ','たおるがない','まぶしすぎる'
+    ],
+    medium: [
+      'ぞんびなのにおなかがすいた','はみがきはいちおうしてる','きんにくつうがなおらない',
+      'じつはちょっとほうこうおんちだ','こんびにでぱんをかいたい','でんしゃのじかんにまにあわない',
+      'あしたからほんきをだすよてい','えあこんのおんどをさげたい','かおがわるいのはうまれつきだ',
+      'れいぞうこにぷりんがあったはず','まいにちのすとれっちがだいじだ','おふろのあとのこーひーぎゅうにゅう',
+      'こんびにのれじぶくろいらないよ','てぶくろのかたっぽがみつからない','あさがたのにどねはさいこうすぎる',
+      'ぽいんとかーどはおもちですか','せんたくものがかわかないんだ','えれべーたーのぼたんをおしまちがえた',
+      'いつのまにかへやがちらかっている','ねているあいだにゆめをみたんだ'
+    ],
+    long: [
+      'ざんぎょうだいはまだでないのかとさけぶぞんび','せかいせいふくよりさきにひるねがしたい',
+      'うごきがおそいのはぎっくりごしのせいだ','はしるのはむりなのであるいておいかけるよ',
+      'てれびのりもこんがどこかへいってしまった','きょうのばんごはんはかれーがいいとおもうんだ',
+      'あめにぬれたくつしたがきもちわるすぎてあるけない','だいえっとはあしたからほんきでがんばるきもちだけは',
+      'ぱすわーどをわすれてなんどもまちがえてろっくされた','つうきんらっしゅのまんいんでんしゃにはのりたくないんだ',
+      'しゅうまつくらいはおうちでごろごろしていたいものだ','かさをもってきたひにかぎってはれるのはなぜなのか'
+    ],
+    boss: [
+      'おうかんがおもすぎてくびがいたくなるぜほんとに',
+      'こんかいこそはまけないぞといきごむぞんびおうさま',
+      'せかいのぞんびをたばねるにはしごとがおおすぎるんだ',
+      'たまにはやすみがほしいとおもうのはおれだけだろうか',
+      'ここまでたどりついたおまえをほめてやろうだがまだおわらん',
+      'けんこうしんだんにひっかかったからうんどうをはじめたんだ',
+      'ゆうしゃよよくきたなしかしおれのほうがすこしだけつよいぞ',
+      'ぎょくざのすわりごこちがわるいのでくっしょんをかったばかりだ'
+    ]
+  };
+
+  function pickWord(cat) {
+    const arr = WORDS[cat] || WORDS.short;
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  // --- 4. Difficulty & State ---
+  const DIFFS = {
+    easy:   { label: '初心者', hp: 7, speedMul: 0.72, spawnMul: 1.25 },
+    normal: { label: '中級',   hp: 5, speedMul: 0.92, spawnMul: 1.0 },
+    hard:   { label: '上級',   hp: 3, speedMul: 1.18, spawnMul: 0.8 }
+  };
+  let selectedDiff = 'normal';
+  let gameMode = 'normal'; // 'normal' | 'boss'
+
+  let state = 'title'; // 'title' | 'playing' | 'gameover'
+  let wave = 1, score = 0, kills = 0, hp = 5, maxHp = 5;
+  let combo = 0, maxCombo = 0;
+  let gatlingCharge = 0;
+  let gatlingActive = false, gatlingTimer = 0, gatlingAngle = 0, gatlingShotTick = 0;
+  let waveKills = 0, waveTarget = 8;
+  let spawnTimer = 1.0, carTimer = 14 + Math.random() * 10;
+  let bossCount = 0;
+
+  let zombies = [];
+  let bullets = [];
+  let particles = [];
+  let floatingTexts = [];
+  let graves = [];
+  let explosions = [];
+  let bloodStains = [];
+  let speedingCar = null;
+
+  let lockedZombie = null;
+  let isTargetLockedAfterHit = false;
+  let playerAngle = 0;
+  let muzzleFlash = 0;
+  let screenShake = 0;
+  let comboPulse = 0;
+
+  function getGatlingMax() {
+    return 30 + (wave - 1) * 3;
+  }
+
+  // --- 5. Resize & Procedural Realistic Background ---
+  function buildBackground() {
+    bgCanvas.width = Math.max(1, W);
+    bgCanvas.height = Math.max(1, H);
+    const g = bgCtx;
+
+    // Sky / Asphalt base (slightly lighter overcast apocalypse tone)
+    const rad = g.createRadialGradient(W/2, H/2, 40, W/2, H/2, Math.max(W, H) * 0.75);
+    rad.addColorStop(0, '#3a3f47');
+    rad.addColorStop(0.55, '#2a2f36');
+    rad.addColorStop(1, '#191d22');
+    g.fillStyle = rad;
+    g.fillRect(0, 0, W, H);
+
+    // Asphalt noise speckles
+    for (let i = 0; i < 1800; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const a = Math.random() * 0.08;
+      g.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a + 0.04})`;
+      g.fillRect(x, y, 2, 2);
+    }
+
+    // Crossroad markings (faded yellow/white)
+    g.save();
+    g.strokeStyle = 'rgba(220, 190, 90, 0.22)';
+    g.lineWidth = 4;
+    g.setLineDash([28, 22]);
+    g.beginPath(); g.moveTo(0, H/2); g.lineTo(W, H/2); g.stroke();
+    g.beginPath(); g.moveTo(W/2, 0); g.lineTo(W/2, H); g.stroke();
+    g.restore();
+
+    // Cracks
+    g.strokeStyle = 'rgba(10,12,15,0.45)';
+    g.lineWidth = 1.5;
+    for (let i = 0; i < 18; i++) {
+      let cx = Math.random() * W, cy = Math.random() * H;
+      g.beginPath(); g.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        cx += (Math.random() - 0.5) * 60;
+        cy += (Math.random() - 0.5) * 60;
+        g.lineTo(cx, cy);
+      }
+      g.stroke();
+    }
+
+    // Abandoned ruined building corners
+    const bColor = '#1c2026';
+    const bEdge = '#434a54';
+    const corners = [
+      { x: 0, y: 0, w: Math.min(180, W * 0.16), h: Math.min(120, H * 0.18) },
+      { x: W - Math.min(190, W * 0.17), y: 0, w: Math.min(190, W * 0.17), h: Math.min(115, H * 0.17) },
+      { x: 0, y: H - Math.min(125, H * 0.18), w: Math.min(165, W * 0.15), h: Math.min(125, H * 0.18) },
+      { x: W - Math.min(175, W * 0.16), y: H - Math.min(120, H * 0.17), w: Math.min(175, W * 0.16), h: Math.min(120, H * 0.17) }
+    ];
+    for (const c of corners) {
+      g.fillStyle = bColor;
+      g.fillRect(c.x, c.y, c.w, c.h);
+      g.strokeStyle = bEdge; g.lineWidth = 3;
+      g.strokeRect(c.x, c.y, c.w, c.h);
+      // Rubble near edges
+      for (let r = 0; r < 8; r++) {
+        g.fillStyle = r % 2 === 0 ? '#4b5563' : '#374151';
+        g.fillRect(c.x + Math.random() * c.w, c.y + Math.random() * c.h, 8 + Math.random() * 14, 6 + Math.random() * 10);
+      }
+    }
+
+    // Parked wrecked cars on edges
+    drawWreckedCar(g, W * 0.18, H * 0.22, 0.25, '#475569');
+    drawWreckedCar(g, W * 0.82, H * 0.78, -0.35, '#5c3c3c');
+
+    // Subtle atmospheric fog vignette
+    const fog = g.createRadialGradient(W/2, H/2, Math.min(W, H)*0.25, W/2, H/2, Math.max(W, H)*0.65);
+    fog.addColorStop(0, 'rgba(200, 210, 220, 0.03)');
+    fog.addColorStop(1, 'rgba(10, 14, 18, 0.55)');
+    g.fillStyle = fog;
+    g.fillRect(0, 0, W, H);
+  }
+
+  function drawWreckedCar(g, x, y, rot, col) {
+    g.save();
+    g.translate(x, y); g.rotate(rot);
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(-34, -15, 72, 36);
+    g.fillStyle = col;
+    g.beginPath(); g.roundRect(-36, -18, 72, 36, 7); g.fill();
+    g.fillStyle = '#1f2937';
+    g.fillRect(-16, -13, 30, 26);
+    g.strokeStyle = '#9ca3af'; g.lineWidth = 1;
+    g.strokeRect(-16, -13, 30, 26);
+    g.restore();
+  }
+
+  function resize() {
+    W = window.innerWidth || document.documentElement.clientWidth || 800;
+    H = window.innerHeight || document.documentElement.clientHeight || 600;
+    canvas.width = Math.max(1, W);
+    canvas.height = Math.max(1, H);
+    buildBackground();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // --- 6. HUD Updates ---
+  function updateHud() {
+    document.getElementById('waveText').textContent = gameMode === 'boss' ? `BOSS ${bossCount}` : `WAVE ${wave}`;
+    document.getElementById('scoreText').textContent = `SCORE ${score}`;
+    document.getElementById('modeBadge').textContent = DIFFS[selectedDiff].label;
+
+    const hpBar = document.getElementById('hpBar');
+    hpBar.innerHTML = '';
+    for (let i = 0; i < maxHp; i++) {
+      const span = document.createElement('span');
+      span.className = 'heart' + (i >= hp ? ' lost' : '');
+      span.textContent = '❤';
+      hpBar.appendChild(span);
+    }
+
+    const comboNum = document.getElementById('comboNum');
+    const comboBox = document.getElementById('comboBox');
+    comboNum.textContent = combo;
+    let cColor = '#ffffff', cScale = 1;
+    if (combo >= 40) { cColor = '#f472b6'; cScale = 1.25; }
+    else if (combo >= 25) { cColor = '#fb923c'; cScale = 1.15; }
+    else if (combo >= 10) { cColor = '#fde047'; cScale = 1.08; }
+    comboNum.style.color = cColor;
+    comboBox.style.transform = `scale(${cScale + comboPulse * 0.25})`;
+
+    const gMax = getGatlingMax();
+    const pct = Math.min(100, (gatlingCharge / gMax) * 100);
+    document.getElementById('gatFill').style.width = `${pct}%`;
+    document.getElementById('gatText').textContent = gatlingActive ? 'FIRE!' : `${gatlingCharge} / ${gMax}`;
+
+    const boss = zombies.find(z => z.type === 'boss');
+    const bossHud = document.getElementById('bossHud');
+    if (boss) {
+      bossHud.style.display = 'block';
+      document.getElementById('bossBarFill').style.width = `${(boss.hp / boss.maxHp) * 100}%`;
+    } else {
+      bossHud.style.display = 'none';
+    }
+  }
+
+  // --- 7. Spawning ---
+  function chooseWordForNormal() {
+    if (selectedDiff === 'easy') {
+      if (wave <= 2) return pickWord('tiny');
+      if (wave <= 4) return Math.random() < 0.6 ? pickWord('tiny') : pickWord('short');
+      return pickWord('short');
+    }
+    if (wave <= 2) return Math.random() < 0.65 ? pickWord('tiny') : pickWord('short');
+    if (wave <= 4) return pickWord('short');
+    return Math.random() < 0.5 ? pickWord('short') : pickWord('medium');
+  }
+
+  function spawnZombie(forcedType = null) {
+    const d = DIFFS[selectedDiff];
+    let type = forcedType;
+    if (!type) {
+      const r = Math.random();
+      if (wave >= 3 && r < 0.12) type = 'big';
+      else if (wave >= 3 && r < 0.25) type = 'grave';
+      else if (wave >= 2 && r < 0.40) type = 'dog';
+      else if (wave >= 2 && r < 0.53) type = 'armored';
+      else if (wave >= 2 && r < 0.65) type = 'ghost';
+      else if (wave >= 2 && r < 0.77) type = 'gas';
+      else type = 'normal';
+    }
+
+    let x, y;
+    if (type === 'grave') {
+      // Spawn inside screen, but farther from center
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Math.min(W, H) * (0.37 + Math.random() * 0.08);
+      x = Math.max(46, Math.min(W - 46, W / 2 + Math.cos(ang) * dist));
+      y = Math.max(56, Math.min(H - 56, H / 2 + Math.sin(ang) * dist));
+      graves.push({ x, y, life: 2.2 });
+    } else {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = Math.hypot(W, H) * 0.52;
+      x = W / 2 + Math.cos(ang) * dist;
+      y = H / 2 + Math.sin(ang) * dist;
+    }
+
+    const baseSpd = (36 + wave * 3.0) * d.speedMul;
+    const z = {
+      type, x, y,
+      vx: 0, vy: 0,
+      radius: 22,
+      speed: baseSpd * 0.85,
+      hp: 1, maxHp: 1,
+      armor: false,
+      flash: 0, stun: 0,
+      emerging: type === 'grave' ? 1.8 : 0,
+      ghostRevealed: false,
+      word: null,
+      wobble: Math.random() * Math.PI * 2
+    };
+
+    if (type === 'dog') {
+      z.radius = 16; z.speed = baseSpd * 1.48;
+      z.word = new RomajiState(pickWord('tiny'));
+    } else if (type === 'big') {
+      z.radius = 34; z.speed = baseSpd * 0.36; // Very slow & tanky
+      z.hp = 3; z.maxHp = 3;
+      z.word = new RomajiState(pickWord('long'));
+    } else if (type === 'armored') {
+      z.radius = 25; z.speed = baseSpd * 0.62;
+      z.armor = true;
+      z.word = new RomajiState(pickWord('medium')); // Armored: medium
+    } else if (type === 'ghost') {
+      z.radius = 21; z.speed = baseSpd * 0.78;
+      z.word = new RomajiState(chooseWordForNormal());
+    } else if (type === 'gas') {
+      z.radius = 23; z.speed = baseSpd * 0.72;
+      z.word = new RomajiState(pickWord('short'));
+    } else if (type === 'boss') {
+      z.radius = 48; z.speed = (28 + bossCount * 2) * d.speedMul;
+      z.hp = 5; z.maxHp = 5;
+      z.word = new RomajiState(pickWord('boss'));
+      // Clear minions for 1v1
+      zombies = zombies.filter(e => e.type === 'boss');
+      lockedZombie = null; isTargetLockedAfterHit = false;
+    } else {
+      z.word = new RomajiState(chooseWordForNormal());
+    }
+
+    zombies.push(z);
+  }
+
+  function spawnSpeedingCar() {
+    sound.playCarHorn();
+    const fromLeft = Math.random() < 0.5;
+    const laneY = H / 2 + (Math.random() < 0.5 ? -1 : 1) * (H * (0.18 + Math.random() * 0.16));
+    speedingCar = {
+      x: fromLeft ? -120 : W + 120,
+      y: laneY,
+      vx: fromLeft ? 780 : -780,
+      w: 96, h: 46
+    };
+    addFloatingText(W / 2, laneY - 34, '🚗 暴走車接近!!', '#fbbf24', 20);
+  }
+
+  // --- 8. Effects ---
+  function spawnBloodSplatter(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * 140;
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 2 + Math.random() * 4.5,
+        color: Math.random() > 0.25 ? '#7f1d1d' : '#1f2937',
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7
+      });
+    }
+  }
+
+  function addBloodStain(x, y, radius, isBoss = false) {
+    const blobs = [];
+    const count = isBoss ? 8 : 4;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = i === 0 ? 0 : Math.random() * radius * (isBoss ? 1.15 : 0.75);
+      blobs.push({
+        ox: Math.cos(ang) * dist,
+        oy: Math.sin(ang) * dist,
+        rx: radius * (isBoss ? 0.55 : 0.45) * (0.55 + Math.random() * 0.65),
+        ry: radius * (isBoss ? 0.4 : 0.32) * (0.5 + Math.random() * 0.6),
+        rot: Math.random() * Math.PI,
+        alpha: 0.42 + Math.random() * 0.28
+      });
+    }
+    bloodStains.push({ x, y, blobs });
+    if (bloodStains.length > 180) bloodStains.shift();
+  }
+
+  function addFloatingText(x, y, text, color, size = 16) {
+    floatingTexts.push({ x, y, text, color, size, life: 0.95, vy: -38 });
+  }
+
+  function triggerGasExplosion(cx, cy) {
+    sound.playExplosion();
+    screenShake = Math.max(screenShake, 12);
+    explosions.push({ x: cx, y: cy, r: 10, maxR: 170, life: 0.45 });
+    for (let i = zombies.length - 1; i >= 0; i--) {
+      const e = zombies[i];
+      if (e.type === 'boss') continue;
+      if (Math.hypot(e.x - cx, e.y - cy) <= 175) {
+        addFloatingText(e.x, e.y - 16, 'BOOM!', '#fb923c', 18);
+        spawnBloodSplatter(e.x, e.y, 12);
+        killZombie(e, true);
+      }
+    }
+  }
+
+  function killZombie(z, silent = false) {
+    const idx = zombies.indexOf(z);
+    if (idx !== -1) zombies.splice(idx, 1);
+    kills++;
+    const bonus = z.type === 'boss' ? 2000 : z.type === 'big' ? 300 : z.type === 'armored' ? 220 : 100;
+    score += bonus;
+    addBloodStain(z.x, z.y, z.radius, z.type === 'boss');
+    if (lockedZombie === z) {
+      lockedZombie = null;
+      isTargetLockedAfterHit = false;
+    }
+    if (!silent) {
+      const quips = ['ぐえ〜','あいたっ','やられた…','もうだめだ'];
+      addFloatingText(z.x, z.y - 18, quips[Math.floor(Math.random()*quips.length)], '#fde047', 15);
+    }
+    if (z.type === 'gas' && !silent) {
+      triggerGasExplosion(z.x, z.y);
+    }
+
+    if (gameMode === 'boss') {
+      if (z.type === 'boss') {
+        bossCount++;
+        wave++;
+        addFloatingText(W/2, H/2 - 50, `BOSS ${bossCount-1} 撃破！`, '#fde047', 28);
+        setTimeout(() => { if (state === 'playing') spawnZombie('boss'); }, 900);
+      }
+    } else {
+      if (z.type === 'boss') {
+        wave++; waveKills = 0; waveTarget = 8 + wave * 2;
+        addFloatingText(W/2, H/2 - 50, `WAVE ${wave}`, '#fde047', 30);
+      } else if (!zombies.some(e => e.type === 'boss')) {
+        waveKills++;
+        if (waveKills >= waveTarget) {
+          wave++; waveKills = 0; waveTarget = 8 + wave * 2;
+          addFloatingText(W/2, H/2 - 50, `WAVE ${wave}`, '#fde047', 30);
+          if (wave % 5 === 0) {
+            bossCount++;
+            spawnZombie('boss');
+          }
+        }
+      }
+    }
+  }
+
+  function isGhostHittable(z) {
+    if (z.type !== 'ghost') return true;
+    if (z.ghostRevealed) return true;
+    const dist = Math.hypot(z.x - W/2, z.y - H/2);
+    // Must get quite close to center before becoming solid/hittable
+    return dist < Math.min(W, H) * 0.28;
+  }
+
+  // --- 9. Input Handling ---
+  canvas.addEventListener('mousedown', e => {
+    if (state !== 'playing') return;
+    if (isTargetLockedAfterHit && lockedZombie) return; // Keep lock after first hit
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    let best = null, bestDist = 48;
+    for (const z of zombies) {
+      if (!isGhostHittable(z)) continue;
+      const d = Math.hypot(z.x - mx, z.y - my);
+      if (d < Math.max(z.radius + 14, bestDist)) {
+        best = z; bestDist = d;
+      }
+    }
+    if (best) {
+      lockedZombie = best;
+      isTargetLockedAfterHit = false;
+      addFloatingText(best.x, best.y - best.radius - 28, 'TARGET!', '#38bdf8', 13);
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if (state !== 'playing') return;
+    if (e.key === 'Control') {
+      if (lockedZombie) {
+        lockedZombie.word = new RomajiState(lockedZombie.word.kana);
+        addFloatingText(lockedZombie.x, lockedZombie.y - lockedZombie.radius - 28, 'CANCEL!', '#94a3b8', 13);
+        lockedZombie = null;
+        isTargetLockedAfterHit = false;
+      }
+      return;
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key.length !== 1) return;
+    const ch = e.key.toLowerCase();
+    if (!/[a-z-]/.test(ch)) return;
+    sound.init();
+    handleTypeAttempt(ch);
+  });
+
+  function handleTypeAttempt(ch) {
+    let z = lockedZombie;
+    if (!z || !zombies.includes(z) || !isGhostHittable(z)) {
+      // Auto-select closest hittable zombie matching the first letter
+      let closest = null, minDist = Infinity;
+      for (const cand of zombies) {
+        if (!isGhostHittable(cand)) continue;
+        if (cand.word.canStartWith(ch)) {
+          const d = Math.hypot(cand.x - W/2, cand.y - H/2);
+          if (d < minDist) { minDist = d; closest = cand; }
+        }
+      }
+      if (!closest) {
+        sound.playMiss();
+        combo = 0; gatlingCharge = 0;
+        return;
+      }
+      z = closest;
+      lockedZombie = z;
+    }
+
+    const res = z.word.tryType(ch);
+    if (!res.ok) {
+      sound.playMiss();
+      combo = 0; gatlingCharge = 0;
+      return;
+    }
+
+    // Successful hit!
+    isTargetLockedAfterHit = true;
+    if (z.type === 'ghost') z.ghostRevealed = true; // Stay solid once hit
+
+    combo++;
+    if (combo > maxCombo) maxCombo = combo;
+    comboPulse = 1;
+    score += 10;
+
+    // Gatling charge (carried over during boss fight)
+    if (!gatlingActive) {
+      gatlingCharge++;
+      if (!zombies.some(e => e.type === 'boss') && gatlingCharge >= getGatlingMax()) {
+        gatlingActive = true;
+        gatlingTimer = 1.9;
+        gatlingAngle = playerAngle;
+        gatlingCharge = 0;
+        addFloatingText(W/2, H/2 - 64, '🔥 GATLING SWEEP! 🔥', '#fbbf24', 24);
+      }
+    }
+
+    // Shoot visual
+    const ang = Math.atan2(z.y - H/2, z.x - W/2);
+    playerAngle = ang;
+    muzzleFlash = 0.08;
+    bullets.push({ x: W/2, y: H/2, tx: z.x, ty: z.y, life: 0.09 });
+
+    // Gentle knockback & 1-frame stun, clamped inside screen
+    const kb = z.type === 'boss' ? 3 : 6.5;
+    z.x = Math.max(28, Math.min(W - 28, z.x + Math.cos(ang) * kb));
+    z.y = Math.max(44, Math.min(H - 36, z.y + Math.sin(ang) * kb));
+    z.flash = 0.1;
+    z.stun = 0.02;
+
+    if (res.done) {
+      if (z.type === 'armored' && z.armor) {
+        sound.playShot(true);
+        z.armor = false;
+        z.speed *= 1.38;
+        z.word = new RomajiState(pickWord('short')); // Broken armor: short word
+        isTargetLockedAfterHit = true;
+        addFloatingText(z.x, z.y - 26, '装甲破壊！', '#38bdf8', 15);
+      } else if (z.hp > 1) {
+        sound.playShot(true);
+        z.hp--;
+        z.word = new RomajiState(z.type === 'boss' ? pickWord('boss') : pickWord('long'));
+        addFloatingText(z.x, z.y - 30, `あと ${z.hp}回!`, '#fde047', 16);
+      } else {
+        sound.playShot(true);
+        spawnBloodSplatter(z.x, z.y, 14);
+        screenShake = Math.max(screenShake, 5);
+        killZombie(z);
+      }
+    } else {
+      sound.playShot(false);
+    }
+    updateHud();
+  }
+
+  // --- 10. Game Loop ---
+  let lastTime = 0;
+  function update(dt) {
+    if (state !== 'playing') {
+      screenShake = Math.max(0, screenShake - dt * 28);
+      return;
+    }
+
+    comboPulse = Math.max(0, comboPulse - dt * 5);
+    muzzleFlash = Math.max(0, muzzleFlash - dt);
+    screenShake = Math.max(0, screenShake - dt * 28);
+
+    // Spawning
+    const hasBoss = zombies.some(e => e.type === 'boss');
+    if (gameMode === 'normal' && !hasBoss) {
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnZombie();
+        const base = Math.max(1.5, 3.4 - wave * 0.12);
+        spawnTimer = base * DIFFS[selectedDiff].spawnMul;
+      }
+    }
+
+    // Speeding car event
+    if (gameMode === 'normal' && !speedingCar) {
+      carTimer -= dt;
+      if (carTimer <= 0) {
+        spawnSpeedingCar();
+        carTimer = 18 + Math.random() * 14;
+      }
+    }
+    if (speedingCar) {
+      speedingCar.x += speedingCar.vx * dt;
+      for (let i = zombies.length - 1; i >= 0; i--) {
+        const z = zombies[i];
+        if (z.type === 'boss') continue;
+        if (Math.abs(z.x - speedingCar.x) < speedingCar.w * 0.55 + z.radius &&
+            Math.abs(z.y - speedingCar.y) < speedingCar.h * 0.55 + z.radius) {
+          spawnBloodSplatter(z.x, z.y, 12);
+          addBloodStain(z.x, z.y, z.radius * 1.1, false);
+          addFloatingText(z.x, z.y - 16, '轢殺!', '#f97316', 16);
+          killZombie(z, true);
+        }
+      }
+      if (speedingCar.x < -180 || speedingCar.x > W + 180) speedingCar = null;
+    }
+
+    // Gatling sweep
+    if (gatlingActive) {
+      gatlingTimer -= dt;
+      gatlingAngle += dt * Math.PI * 3.8;
+      playerAngle = gatlingAngle;
+      gatlingShotTick -= dt;
+      if (gatlingShotTick <= 0) {
+        gatlingShotTick = 0.05;
+        sound.playGatling();
+        muzzleFlash = 0.05;
+        bullets.push({
+          x: W/2, y: H/2,
+          tx: W/2 + Math.cos(gatlingAngle) * 520,
+          ty: H/2 + Math.sin(gatlingAngle) * 520,
+          life: 0.08
+        });
+      }
+      for (let i = zombies.length - 1; i >= 0; i--) {
+        const z = zombies[i];
+        if (z.type === 'boss') continue;
+        if (Math.random() < dt * 2.5) {
+          spawnBloodSplatter(z.x, z.y, 10);
+          killZombie(z, true);
+        }
+      }
+      if (gatlingTimer <= 0) {
+        // Ensure non-boss cleared
+        for (let i = zombies.length - 1; i >= 0; i--) {
+          if (zombies[i].type !== 'boss') killZombie(zombies[i], true);
+        }
+        gatlingActive = false;
+      }
+    }
+
+    // Zombies movement
+    for (let i = zombies.length - 1; i >= 0; i--) {
+      const z = zombies[i];
+      z.wobble += dt * (z.type === 'dog' ? 12 : 5);
+      z.flash = Math.max(0, z.flash - dt);
+      if (z.stun > 0) { z.stun -= dt; continue; }
+      if (z.emerging > 0) { z.emerging -= dt; continue; }
+
+      const dx = W/2 - z.x, dy = H/2 - z.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      z.x += (dx / dist) * z.speed * dt;
+      z.y += (dy / dist) * z.speed * dt;
+
+      if (dist < z.radius + 22) {
+        sound.playDamage();
+        screenShake = 14;
+        combo = 0; gatlingCharge = 0;
+        const dmg = z.type === 'boss' ? 2 : 1;
+        hp = Math.max(0, hp - dmg);
+        addFloatingText(W/2, H/2 - 36, `-${dmg} HP`, '#ef4444', 22);
+        if (z.type === 'boss') {
+          const ang = Math.random() * Math.PI * 2;
+          z.x = W/2 + Math.cos(ang) * Math.hypot(W, H) * 0.48;
+          z.y = H/2 + Math.sin(ang) * Math.hypot(W, H) * 0.48;
+        } else {
+          if (lockedZombie === z) { lockedZombie = null; isTargetLockedAfterHit = false; }
+          zombies.splice(i, 1);
+        }
+        if (hp <= 0) triggerGameOver();
+      }
+    }
+
+    // Bullets, particles, texts, graves, explosions
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      bullets[i].life -= dt; if (bullets[i].life <= 0) bullets.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.92; p.vy *= 0.92;
+      p.life -= dt; if (p.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const f = floatingTexts[i];
+      f.y += f.vy * dt; f.life -= dt;
+      if (f.life <= 0) floatingTexts.splice(i, 1);
+    }
+    for (let i = graves.length - 1; i >= 0; i--) {
+      graves[i].life -= dt; if (graves[i].life <= 0) graves.splice(i, 1);
+    }
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const ex = explosions[i];
+      ex.r += (ex.maxR - ex.r) * dt * 10;
+      ex.life -= dt; if (ex.life <= 0) explosions.splice(i, 1);
+    }
+
+    updateHud();
+  }
+
+  // --- 11. Rendering ---
+  function render() {
+    ctx.save();
+    if (screenShake > 0) {
+      ctx.translate((Math.random()-0.5)*screenShake, (Math.random()-0.5)*screenShake);
+    }
+
+    // Background
+    if (bgCanvas.width > 0 && bgCanvas.height > 0) {
+      ctx.drawImage(bgCanvas, 0, 0);
+    }
+
+    // Persistent blood stains
+    for (const stain of bloodStains) {
+      ctx.save();
+      ctx.translate(stain.x, stain.y);
+      for (const b of stain.blobs) {
+        const grad = ctx.createRadialGradient(b.ox, b.oy, 1, b.ox, b.oy, Math.max(b.rx, b.ry));
+        grad.addColorStop(0, `rgba(127, 29, 29, ${b.alpha})`);
+        grad.addColorStop(0.7, `rgba(92, 18, 22, ${b.alpha * 0.72})`);
+        grad.addColorStop(1, 'rgba(60, 10, 14, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(b.ox, b.oy, b.rx, b.ry, b.rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Grave holes
+    for (const gr of graves) {
+      ctx.save();
+      ctx.translate(gr.x, gr.y);
+      ctx.fillStyle = '#0d0b09';
+      ctx.beginPath(); ctx.ellipse(0, 6, 26, 12, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#5c4b3a'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.restore();
+    }
+
+    // Player lantern glow
+    const lg = ctx.createRadialGradient(W/2, H/2, 10, W/2, H/2, 130);
+    lg.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+    lg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(W/2, H/2, 130, 0, Math.PI * 2); ctx.fill();
+
+    // Speeding car
+    if (speedingCar) {
+      ctx.save();
+      ctx.translate(speedingCar.x, speedingCar.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(-speedingCar.w/2 + 4, -speedingCar.h/2 + 6, speedingCar.w, speedingCar.h);
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath(); ctx.roundRect(-speedingCar.w/2, -speedingCar.h/2, speedingCar.w, speedingCar.h, 8); ctx.fill();
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-20, -speedingCar.h/2 + 5, 42, speedingCar.h - 10);
+      // Headlights
+      const dir = speedingCar.vx > 0 ? 1 : -1;
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(dir * speedingCar.w/2, -14);
+      ctx.lineTo(dir * (speedingCar.w/2 + 120), -42);
+      ctx.lineTo(dir * (speedingCar.w/2 + 120), 42);
+      ctx.lineTo(dir * speedingCar.w/2, 14);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+
+    // Player Survivor
+    ctx.save();
+    ctx.translate(W/2, H/2);
+    ctx.rotate(playerAngle);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath(); ctx.ellipse(0, 6, 20, 16, 0, 0, Math.PI*2); ctx.fill();
+    // Shoulders
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath(); ctx.ellipse(0, 0, 15, 22, 0, 0, Math.PI*2); ctx.fill();
+    // Head
+    ctx.fillStyle = '#eab38f';
+    ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#334155';
+    ctx.beginPath(); ctx.arc(-2, 0, 11, Math.PI*0.5, Math.PI*1.5); ctx.fill();
+    // Gun
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(10, 4, gatlingActive ? 28 : 20, gatlingActive ? 8 : 5);
+    if (muzzleFlash > 0) {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(gatlingActive ? 42 : 34, 7, 10, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.restore();
+
+    // Zombies
+    for (const z of zombies) drawZombie(z);
+
+    // Bullets
+    for (const b of bullets) {
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.tx, b.ty); ctx.stroke();
+    }
+
+    // Explosions
+    for (const ex of explosions) {
+      const a = ex.life / 0.45;
+      const eg = ctx.createRadialGradient(ex.x, ex.y, 4, ex.x, ex.y, ex.r);
+      eg.addColorStop(0, `rgba(254, 240, 138, ${a})`);
+      eg.addColorStop(0.5, `rgba(249, 115, 22, ${a*0.8})`);
+      eg.addColorStop(1, 'rgba(153, 27, 27, 0)');
+      ctx.fillStyle = eg;
+      ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI*2); ctx.fill();
+    }
+
+    // Particles
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating texts
+    for (const f of floatingTexts) {
+      ctx.globalAlpha = Math.max(0, f.life);
+      ctx.font = `900 ${f.size}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 4;
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // Draw word tags on top so they are always readable
+    for (const z of zombies) drawZombieWord(z);
+
+    ctx.restore();
+  }
+
+  function drawZombie(z) {
+    const hittable = isGhostHittable(z);
+    ctx.save();
+    ctx.translate(z.x, z.y);
+    if (z.type === 'ghost' && !hittable) ctx.globalAlpha = 0.28;
+    if (z.emerging > 0) ctx.scale(1, Math.max(0.25, 1 - z.emerging * 0.4));
+
+    const wobble = Math.sin(z.wobble) * 3;
+    const isLocked = lockedZombie === z;
+
+    // Target reticle
+    if (isLocked) {
+      ctx.strokeStyle = isTargetLockedAfterHit ? '#ef4444' : '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, z.radius + 9, 0, Math.PI*2); ctx.stroke();
+    }
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath(); ctx.ellipse(0, z.radius * 0.6, z.radius * 0.85, z.radius * 0.35, 0, 0, Math.PI*2); ctx.fill();
+
+    // Body color by type
+    let skin = z.flash > 0 ? '#ffffff' : '#6b8068';
+    let cloth = '#3f3f46';
+    if (z.type === 'big') { skin = z.flash > 0 ? '#fff' : '#4d614a'; cloth = '#292524'; }
+    else if (z.type === 'ghost') { skin = z.flash > 0 ? '#fff' : '#cbd5e1'; cloth = '#94a3b8'; }
+    else if (z.type === 'boss') { skin = z.flash > 0 ? '#fff' : '#526b4e'; cloth = '#581c87'; }
+
+    if (z.type === 'dog') {
+      ctx.fillStyle = z.flash > 0 ? '#fff' : '#5c4b43';
+      ctx.beginPath(); ctx.ellipse(0, wobble*0.4, 18, 10, 0, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(14, -3 + wobble*0.4, 7, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(16, -5 + wobble*0.4, 3, 3);
+    } else {
+      // Shoulders / torn clothes
+      ctx.fillStyle = z.flash > 0 ? '#fff' : cloth;
+      ctx.beginPath(); ctx.ellipse(0, 2 + wobble*0.25, z.radius*0.88, z.radius*0.72, 0, 0, Math.PI*2); ctx.fill();
+      // Armor plate
+      if (z.type === 'armored' && z.armor) {
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 5;
+        ctx.strokeRect(-z.radius*0.72, -z.radius*0.5, z.radius*1.44, z.radius*0.9);
+      }
+      // Head
+      ctx.fillStyle = skin;
+      ctx.beginPath(); ctx.arc(0, -z.radius*0.1 + wobble*0.3, z.radius*0.56, 0, Math.PI*2); ctx.fill();
+      // Reddish eyes
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(-z.radius*0.2, -z.radius*0.18 + wobble*0.3, 3, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(z.radius*0.2, -z.radius*0.18 + wobble*0.3, 3, 0, Math.PI*2); ctx.fill();
+
+      // Gas can
+      if (z.type === 'gas') {
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(z.radius*0.45, -6, 12, 16);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(z.radius*0.45 + 2, -2, 8, 4);
+      }
+      // Boss Crown
+      if (z.type === 'boss') {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.moveTo(-22, -z.radius*0.55);
+        ctx.lineTo(-18, -z.radius*0.95);
+        ctx.lineTo(-8, -z.radius*0.7);
+        ctx.lineTo(0, -z.radius*1.05);
+        ctx.lineTo(8, -z.radius*0.7);
+        ctx.lineTo(18, -z.radius*0.95);
+        ctx.lineTo(22, -z.radius*0.55);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawZombieWord(z) {
+    const hittable = isGhostHittable(z);
+    const isLocked = lockedZombie === z;
+    const kana = z.word.kana;
+    const typed = z.word.typedDisplay;
+    const rem = z.word.getRemainingDisplay();
+    const romaFull = typed + rem;
+
+    ctx.save();
+    ctx.font = 'bold 13px sans-serif';
+    const w1 = ctx.measureText(kana).width;
+    ctx.font = 'bold 14px monospace';
+    const w2 = ctx.measureText(romaFull).width;
+    const boxW = Math.max(w1, w2) + 18;
+    const bx = Math.max(boxW/2 + 6, Math.min(W - boxW/2 - 6, z.x));
+    const by = Math.max(46, z.y - z.radius - 32);
+
+    ctx.globalAlpha = (z.type === 'ghost' && !hittable) ? 0.35 : 0.94;
+    ctx.fillStyle = isLocked ? 'rgba(127, 29, 29, 0.92)' : 'rgba(15, 20, 26, 0.86)';
+    ctx.strokeStyle = isLocked ? '#fde047' : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = isLocked ? 2 : 1;
+    ctx.beginPath();
+    ctx.roundRect(bx - boxW/2, by - 20, boxW, 38, 8);
+    ctx.fill(); ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillText(kana, bx, by - 4);
+
+    ctx.font = 'bold 14px monospace';
+    const startX = bx - w2 / 2;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#4ade80';
+    ctx.fillText(typed, startX, by + 13);
+    const typedW = ctx.measureText(typed).width;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(rem, startX + typedW, by + 13);
+
+    ctx.restore();
+  }
+
+  // --- 12. Start / GameOver ---
+  function startGame(mode) {
+    sound.init();
+    gameMode = mode;
+    const d = DIFFS[selectedDiff];
+    maxHp = d.hp; hp = maxHp;
+    wave = mode === 'boss' ? 5 : 1;
+    score = 0; kills = 0; combo = 0; maxCombo = 0;
+    gatlingCharge = 0; gatlingActive = false;
+    waveKills = 0; waveTarget = 8;
+    spawnTimer = 0.6; carTimer = 14 + Math.random() * 10;
+    bossCount = mode === 'boss' ? 1 : 0;
+
+    zombies = []; bullets = []; particles = []; floatingTexts = [];
+    graves = []; explosions = []; bloodStains = []; speedingCar = null;
+    lockedZombie = null; isTargetLockedAfterHit = false;
+
+    state = 'playing';
+    document.getElementById('titleScreen').style.display = 'none';
+    document.getElementById('gameOverScreen').style.display = 'none';
+
+    if (mode === 'boss') {
+      spawnZombie('boss');
+    } else {
+      spawnZombie('normal');
+    }
+    updateHud();
+  }
+
+  function triggerGameOver() {
+    state = 'gameover';
+    screenShake = Math.min(screenShake, 6);
+    document.getElementById('resultStats').innerHTML =
+      `到達: <b>${gameMode === 'boss' ? 'BOSS ' + bossCount : 'WAVE ' + wave}</b> ／ ` +
+      `撃破数: <b>${kills}</b> ／ 最大コンボ: <b>${maxCombo}</b><br>` +
+      `スコア: <b style="color:#fde047;font-size:22px;">${score}</b>`;
+    document.getElementById('gameOverScreen').style.display = 'flex';
+  }
+
+  // UI Listeners
+  document.querySelectorAll('.diff-btn[data-diff]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.diff-btn[data-diff]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedDiff = btn.dataset.diff;
+    });
+  });
+  document.getElementById('startBtn').addEventListener('click', () => startGame('normal'));
+  document.getElementById('bossModeBtn').addEventListener('click', () => startGame('boss'));
+  document.getElementById('retryBtn').addEventListener('click', () => startGame(gameMode));
+  document.getElementById('backTitleBtn').addEventListener('click', () => {
+    document.getElementById('gameOverScreen').style.display = 'none';
+    document.getElementById('titleScreen').style.display = 'flex';
+    state = 'title';
+  });
+
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0);
+    lastTime = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
